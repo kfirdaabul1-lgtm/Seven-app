@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14181a">
+<title>המקלט האחרון</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;overflow:hidden;background:#14181a;color:#eee7d8;font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;overscroll-behavior:none}
+#app{display:flex;flex-direction:column;height:100%;height:100dvh;max-width:560px;margin:0 auto;padding-top:env(safe-area-inset-top)}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation;background:#2c3437;border-radius:10px;padding:9px 12px;font-weight:700}
+button:disabled{opacity:.38}
+.go{background:#b4552d;color:#fff}
+#hud{padding:6px 8px;background:#1d2326;border-bottom:1px solid #000}
+#row1{display:flex;align-items:center;gap:6px;font-size:14px}
+#row1 b{flex:1}
+#row1 button{padding:5px 10px;font-size:14px}
+#clock{height:6px;background:#0006;border-radius:3px;margin:5px 0;overflow:hidden}
+#clock i{display:block;height:100%;background:#e0b450}
+#res{display:flex;justify-content:space-between;font-size:12px;font-weight:800;gap:2px}
+#res span{background:#0005;border-radius:8px;padding:4px 5px;white-space:nowrap}
+#res .low{background:#8c2f22}
+#res .full{background:#3f6b2a}
+#goal{display:flex;align-items:center;gap:8px;padding:7px 8px;background:#3a3220;border-bottom:2px solid #e0b450;min-height:56px}
+#goalTx{flex:1;font-size:13px;line-height:1.35}
+#goalTx b{display:block;font-size:14px;color:#ffd97a}
+#goalBtn{font-size:13px;white-space:nowrap}
+#goalBtn:empty{display:none}
+#stage{flex:1;position:relative;min-height:0}
+#gl,#cv{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+#toast{position:absolute;top:40px;left:8px;right:8px;display:flex;flex-direction:column;gap:4px;pointer-events:none;z-index:5}
+#toast div{background:#000c;border-radius:9px;padding:7px 10px;font-size:13px;text-align:center}
+#actions{position:absolute;bottom:calc(10px + env(safe-area-inset-bottom));left:8px;right:8px;display:flex;gap:6px}
+#actions button{flex:1;font-size:15px;padding:13px 4px;box-shadow:0 2px 8px #0008}
+#panel{position:absolute;inset:0;background:#171c1ef7;overflow-y:auto;padding:10px 10px 90px;display:none;touch-action:pan-y}
+#panelX{position:absolute;bottom:calc(10px + env(safe-area-inset-bottom));left:8px;right:8px;display:none;padding:14px;background:#e0b450;color:#1b1b1b;font-size:16px;z-index:4;box-shadow:0 2px 10px #000a}
+#bMap{background:#e0b450;color:#1b1b1b}
+#res #bCrew{background:#0005;font:inherit;font-weight:800;border-radius:8px;padding:3px 9px;border:1px solid #e0b450}
+.cost{display:flex;justify-content:center;gap:8px;margin-bottom:10px;font-weight:800}
+.cost span{background:#0005;border-radius:8px;padding:6px 10px}
+.cost .no{background:#8c2f22}
+h2{font-size:16px;margin:2px 0 8px}
+.card{background:#242b2e;border-radius:12px;padding:10px;margin-bottom:8px;display:flex;align-items:center;gap:10px}
+.card .ic{font-size:26px;width:34px;text-align:center}
+.card .tx{flex:1;font-size:12px;opacity:.95;line-height:1.45}
+.card .tx b{font-size:14px;display:block}
+.card button{font-size:12px;min-width:92px}
+.step{display:flex;align-items:center;justify-content:center;gap:14px;margin:8px 0;font-size:18px;font-weight:800}
+.step button{width:44px;font-size:20px}
+.card.col{flex-direction:column;align-items:stretch;gap:7px}
+.jobs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.card .jobs button{min-width:0;padding:8px 2px;font-size:12px}
+.jobs button.on{background:#5f8a4a}
+.card .tx b.in{display:inline;font-size:12px}
+.seg{display:flex;gap:4px}
+.seg button{padding:6px 8px;font-size:12px;min-width:0}
+.seg button.on{background:#5f8a4a}
+#modal{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;padding:18px;z-index:20}
+#box{background:#222a2d;border:2px solid #e0b450;border-radius:16px;padding:18px;max-width:420px;width:100%;text-align:center;max-height:90%;overflow:auto}
+#box h1{font-size:23px;margin-bottom:10px}
+#box p{font-size:14px;line-height:1.6;margin-bottom:12px;text-align:right}
+#box .big{font-size:52px;margin-bottom:6px}
+#box ul{list-style:none;text-align:right;font-size:14px;line-height:1.5;margin-bottom:10px}
+#box li{background:#0004;border-radius:9px;padding:7px 10px;margin-bottom:5px}
+#box .pick,.pick{display:flex;gap:6px;margin-bottom:6px}
+.pick button{flex:1;border:2px solid transparent}
+button small{display:block;font-size:11px;font-weight:400;opacity:.85;margin-top:2px}
+.pick button.on,.hero.on{border-color:#e0b450;background:#4a4022}
+.hero{width:100%;border:2px solid transparent;margin-bottom:4px}
+#fight{width:100%;height:320px;border-radius:10px;touch-action:none;display:block}
+#skip{position:absolute;bottom:calc(10px + env(safe-area-inset-bottom));left:10px;display:none;z-index:6;background:#000a;font-size:13px}
+.street #skip{display:block}
+.street #goal,.street #actions,.street #toast,.street #panel,.street #panelX{display:none!important}
+#mapwrap{position:relative;margin:-10px -10px 8px}
+#map{width:100%;height:52vh;display:block;touch-action:none}
+#mapbtns{position:absolute;left:8px;bottom:8px;display:flex;flex-direction:column;gap:5px}
+#mapbtns button{width:40px;height:40px;padding:0;font-size:20px;background:#000b}
+#res span{cursor:pointer}
+#box button{width:100%;margin-top:6px;padding:12px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div id="row1"><b id="day"></b><button id="bHelp">❓</button><button id="bSnd">🔊</button><button id="bSpd">x1</button><button id="bPause">⏸</button></div>
+    <div id="clock"><i id="bar"></i></div>
+    <div id="res"></div>
+  </div>
+  <div id="goal"><span id="goalTx"></span><button id="goalBtn" class="go"></button></div>
+  <div id="stage">
+    <canvas id="gl"></canvas><canvas id="cv"></canvas>
+    <div id="actions"><button id="bMap">🗺️ מפה</button><button id="bFix">🔧 תיקון חומה</button><button id="bGre">💣 רימון</button><button id="bNight" class="go">🌙 הבא את הלילה</button></div>
+    <div id="panel"></div>
+    <button id="panelX">✕ חזרה למחנה</button>
+    <div id="toast"></div>
+    <button id="skip">דלג ⏭</button>
+  </div>
+</div>
+<div id="modal"><div id="box"></div></div>
+<script src="three.min.js"></script>
+<script src="r3d.js"></script>
+<script src="street.js"></script>
+<script src="world.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
