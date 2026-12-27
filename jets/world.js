@@ -64,7 +64,9 @@ function noise(x,z){const xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi,u=xf
 function fbm(x,z){let s=0,a=.5;for(let i=0;i<5;i++){s+=noise(x,z)*a;x*=2.03;z*=2.01;a*=.5;}return s;}
 function ridge(x,z){let s=0,a=.55,w=1;for(let i=0;i<5;i++){let n=1-Math.abs(noise(x,z)*2-1);n*=n*w;w=clamp(n*1.6,0,1);s+=n*a;x*=2.1;z*=2.07;a*=.5;}return s;}
 const shore=z=>Math.sin(z*.0011)*260+Math.sin(z*.0031)*90;
+const BUILDINGS=new Map();
 const RUNWAY={x:1220,z:-3300,w:70,l:1100};
+const PADS=[[1750,-1500],[1750,1100],[800,3150]];
 function height(x,z){
  const coast=x+shore(z);                     /* sea to the west (x<0); water line at coast=140 */
  if(coast<-500)return -30;
@@ -73,7 +75,9 @@ function height(x,z){
  const m=clamp((coast-1300)/2000,0,1);
  if(m>0)h+=m*(Math.pow(ridge(x*.0006+7,z*.0006+3),1.25)*820+fbm(x*.0012,z*.0012)*300-90*m);
  const rw=clamp((Math.max(Math.abs(x-RUNWAY.x)-160,Math.abs(z-RUNWAY.z)-RUNWAY.l/2-120))/200,0,1);
- return rw<1?lerp(14,h,rw):h;}
+ if(rw<1)return lerp(14,h,rw);
+ for(const [c,pz] of PADS){const d=clamp((Math.hypot(coast-c,z-pz)-430)/260,0,1);if(d<1)return lerp(40,h,d);}
+ return h;}
 {const S=18000,N=300,g=new THREE.PlaneGeometry(S,S,N,N);g.rotateX(-Math.PI/2);
  const p=g.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,height(p.getX(i),p.getZ(i)));
  g.computeVertexNormals();
@@ -163,15 +167,18 @@ function height(x,z){
   if(n[tall]>=(tall?160:1500))continue;
   const sx=rnd(14,21),sz=rnd(14,21),sy=tall?rnd(80,230):house?rnd(7,13):rnd(16,down?60:38);
   o.position.set(cx,h-3,cz);o.scale.set(sx,sy,sz);o.updateMatrix();ims[tall].setMatrixAt(n[tall],o.matrix);
+  {const k=Math.floor(cx/55)+','+Math.floor(cz/55);if(!BUILDINGS.has(k))BUILDINGS.set(k,[]);BUILDINGS.get(k).push([cx,cz,sx,sz,h-3+sy]);}
   tall?c.setHSL(rnd()<.7?rnd(.5,.62):rnd(.06,.12),rnd(.08,.3),rnd(.42,.85)):c.setHSL(rnd(.04,.13),rnd(.08,.35),rnd(.62,.92));c.convertSRGBToLinear();ims[tall].setColorAt(n[tall],c);n[tall]++;
   if(house&&nr<700){o.position.y=h-3+sy;o.scale.set(sx,rnd(4,7),sz);o.updateMatrix();roofs.setMatrixAt(nr++,o.matrix);}}
  ims.forEach((m,i)=>{m.count=n[i];scene.add(m);});roofs.count=nr;scene.add(roofs);
  /* trees */
- const tg=new THREE.ConeGeometry(1,1,6);tg.translate(0,.5,0);const trees=new THREE.InstancedMesh(tg,new THREE.MeshLambertMaterial({color:0xffffff}),9000);let nt=0;
+ const tg=new THREE.IcosahedronGeometry(.9,0);{const p=tg.attributes.position,col=new Float32Array(p.count*3);
+  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=.75+hash(Math.round(x*9)+Math.round(y*5),Math.round(z*9))*.5;p.setXYZ(i,x*k,(y*k+.85)*.55,z*k);const sh=.45+.75*clamp((y+.9)/1.8,0,1);col.set([sh,sh,sh],i*3);}
+  tg.setAttribute('color',new THREE.BufferAttribute(col,3));tg.computeVertexNormals();}const trees=new THREE.InstancedMesh(tg,new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),9000);let nt=0;
  for(let i=0;i<1700&&nt<9000;i++){const z=rnd(-4500,4500),x=-shore(z)+rnd(360,2100);if(noise(x*.0016+11,z*.0016)<.5)continue;
   for(let k=0;k<12&&nt<9000;k++){const px=x+rnd(-60,60),pz=z+rnd(-60,60),h=height(px,pz),co=px+shore(pz);
    if(h<9||h>430||(Math.abs(pz)<2700&&co>320&&co<1180)||(Math.abs(px-RUNWAY.x)<200&&Math.abs(pz-RUNWAY.z)<700))continue;
-   o.position.set(px,h-1,pz);const r=rnd(4,8);o.scale.set(r,r*rnd(1.8,2.8),r);o.updateMatrix();trees.setMatrixAt(nt,o.matrix);
+   o.position.set(px,h-1,pz);const r=rnd(4,8);o.scale.set(r,r*rnd(1.5,2.3),r);o.rotation.y=rnd(7);o.updateMatrix();trees.setMatrixAt(nt,o.matrix);
    c.setHSL(rnd(.24,.33),rnd(.3,.5),rnd(.16,.3));c.convertSRGBToLinear();trees.setColorAt(nt++,c);}}
  trees.count=nt;scene.add(trees);
  /* airfield */
@@ -204,11 +211,30 @@ const puff=puffs[0];
 
 /* ---------- aircraft ---------- */
 const PLANES=[
- {key:'f16',name:'F-16 נץ',desc:'קל וזריז · מנוע אחד',hp:100,turn:1.35,spd:178,msl:6,noz:[[0,0,-4.6]],nr:.5,tips:[4.8,0,-1.8]},
- {key:'f15',name:'F-15 בז',desc:'חזק ומהיר · שני מנועים',hp:135,turn:1.15,spd:195,msl:8,noz:[[.7,.07,-7.45],[-.7,.07,-7.45]],nr:.58,tips:[6.2,.35,-4]},
- {key:'f14',name:'F-14 טומקט',desc:'כבד · הכי הרבה טילים',hp:150,turn:1.02,spd:188,msl:9,noz:[[1.48,-1.25,-7.6],[-1.48,-1.25,-7.6]],nr:.55,tips:[9.4,-.5,-4.3]},
- {key:'viggen',name:'Viggen',desc:'כנף דלתא · פניות חדות',hp:85,turn:1.55,spd:176,msl:5,noz:[[0,0,-5.9]],nr:.55,tips:[5.1,-.55,-5.6]},
+ {key:'f16',name:'F-16 נץ',grp:'us',desc:'זריז ורב־משימתי',hp:100,turn:1.35,spd:180,msl:6,agm:4,bombs:6,noz:[[0,0,-4.6]],nr:0.5},
+ {key:'f15',name:'F-15 בז',grp:'us',desc:'חזק ומהיר',hp:135,turn:1.15,spd:198,msl:8,agm:4,bombs:7,noz:[[0.7,0.07,-7.45],[-0.7,0.07,-7.45]],nr:0.58},
+ {key:'f22',name:'F-22 ראפטור',grp:'us',desc:'חמקן · הטוב באוויר',hp:130,turn:1.45,spd:210,msl:8,agm:4,bombs:4,noz:[[0.67,-1.07,-6.6],[-0.67,-1.07,-6.6]],nr:0.55},
+ {key:'f35',name:'F-35 אדיר',grp:'us',desc:'חמקן · חזק נגד קרקע',hp:125,turn:1.25,spd:192,msl:6,agm:8,bombs:6,noz:[[0,-0.75,-6.2]],nr:0.68},
+ {key:'f14',name:'F-14 טומקט',grp:'us',desc:'כבד · הרבה טילים',hp:150,turn:1.02,spd:188,msl:9,agm:4,bombs:6,noz:[[1.48,-1.25,-7.6],[-1.48,-1.25,-7.6]],nr:0.55},
+ {key:'a10',name:'A-10 וורטהוג',grp:'us',desc:'טנק מעופף לתקיפה',hp:230,turn:1.1,spd:148,msl:3,agm:10,bombs:18,noz:[[1.47,0.17,-4.8],[-1.47,0.17,-4.8]],nr:0.45,noab:1},
+ {key:'f117',name:'F-117 נייטהוק',grp:'us',desc:'חמקן תקיפה',hp:110,turn:0.95,spd:168,msl:3,agm:6,bombs:12,noz:[[1.2,0,-7.1],[-1.2,0,-7.1]],nr:0.3,noab:1},
+ {key:'yf23',name:'YF-23',grp:'us',desc:'אב־טיפוס חמקן ומהיר',hp:115,turn:1.3,spd:212,msl:6,agm:3,bombs:4,noz:[[1.25,-0.1,-6.7],[-1.25,-0.1,-6.7]],nr:0.45},
+ {key:'ef2000',name:'יורופייטר טייפון',grp:'eu',desc:'זריז מאוד',hp:115,turn:1.5,spd:200,msl:7,agm:4,bombs:6,noz:[[0.53,-1.25,-6.8],[-0.53,-1.25,-6.8]],nr:0.45},
+ {key:'m2000',name:'מיראז׳ 2000',grp:'eu',desc:'כנף דלתא צרפתי',hp:95,turn:1.45,spd:185,msl:6,agm:3,bombs:6,noz:[[0,-1.1,-6.7]],nr:0.55},
+ {key:'tornado',name:'טורנדו',grp:'eu',desc:'מפציץ קרב',hp:125,turn:1.05,spd:180,msl:4,agm:6,bombs:14,noz:[[0.53,-1.35,-6.1],[-0.53,-1.35,-6.1]],nr:0.45},
+ {key:'jaguar',name:'יגואר',grp:'eu',desc:'תקיפה בגובה נמוך',hp:105,turn:1.15,spd:162,msl:3,agm:5,bombs:12,noz:[[0.5,-1.15,-5.5],[-0.5,-1.15,-5.5]],nr:0.38},
+ {key:'viggen',name:'Viggen',grp:'eu',desc:'שוודי · פניות חדות',hp:90,turn:1.55,spd:176,msl:5,agm:4,bombs:6,noz:[[0,0,-5.9]],nr:0.55},
+ {key:'su27',name:'סוחוי Su-27',grp:'ru',desc:'קרב אוויר קלאסי',hp:135,turn:1.3,spd:195,msl:8,agm:3,bombs:6,noz:[[1.25,-1.4,-8.7],[-1.25,-1.4,-8.7]],nr:0.62},
+ {key:'su33',name:'סוחוי Su-33',grp:'ru',desc:'גרסת נושאת מטוסים',hp:140,turn:1.35,spd:188,msl:8,agm:3,bombs:6,noz:[[1.15,-1.5,-8.7],[-1.15,-1.5,-8.7]],nr:0.6},
+ {key:'su35',name:'סוחוי Su-35',grp:'ru',desc:'סוחוי משודרג',hp:145,turn:1.45,spd:202,msl:9,agm:4,bombs:6,noz:[[1.25,-1.45,-8.7],[-1.25,-1.45,-8.7]],nr:0.62},
+ {key:'su47',name:'סוחוי Su-47',grp:'ru',desc:'כנפיים הפוכות · תמרון',hp:120,turn:1.65,spd:198,msl:6,agm:3,bombs:4,noz:[[0.75,-0.8,-10.4],[-0.75,-0.8,-10.4]],nr:0.55},
+ {key:'su57',name:'סוחוי Su-57',grp:'ru',desc:'חמקן רוסי',hp:135,turn:1.45,spd:208,msl:8,agm:4,bombs:6,noz:[[1.45,-0.75,-7.8],[-1.45,-0.75,-7.8]],nr:0.55},
+ {key:'su25',name:'סוחוי Su-25',grp:'ru',desc:'תקיפה משוריין',hp:200,turn:1.1,spd:150,msl:3,agm:8,bombs:16,noz:[[0.85,-1.25,-5],[-0.85,-1.25,-5]],nr:0.38,noab:1},
+ {key:'mig29',name:'מיג-29',grp:'ru',desc:'קל וקטלני',hp:110,turn:1.45,spd:188,msl:6,agm:3,bombs:6,noz:[[1,-1.25,-6.3],[-1,-1.25,-6.3]],nr:0.48},
+ {key:'mig21',name:'מיג-21',grp:'ru',desc:'ותיק ומהיר',hp:75,turn:1.2,spd:180,msl:4,agm:2,bombs:4,noz:[[0,-0.75,-6.7]],nr:0.45},
+ {key:'mig15',name:'מיג-15',grp:'ru',desc:'קלאסי · תותחים בלבד כמעט',hp:70,turn:1.4,spd:150,msl:2,agm:0,bombs:4,noz:[[0,-0.9,-3]],nr:0.35},
 ];
+const PI_=Object.fromEntries(PLANES.map((p,i)=>[p.key,i]));
 const radial=(stops,size=128)=>canvasTex(size,size,q=>{const h=size/2,g=q.createRadialGradient(h,h,0,h,h,h);for(const [p,c] of stops)g.addColorStop(p,c);q.fillStyle=g;q.fillRect(0,0,size,size);});
 const glowTex=radial([[0,'rgba(255,255,255,1)'],[.25,'rgba(255,220,150,.9)'],[.55,'rgba(255,120,30,.35)'],[1,'rgba(255,60,0,0)']]);
 const blueTex=radial([[0,'rgba(255,255,255,1)'],[.3,'rgba(170,200,255,.8)'],[1,'rgba(80,120,255,0)']]);
@@ -217,8 +243,8 @@ const flameGeo=(r,len)=>{const g=new THREE.ConeGeometry(r,len,16,4,true);g.rotat
 const addMat=(color,opacity)=>new THREE.MeshBasicMaterial({color,opacity,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,vertexColors:true,fog:false});
 const sprite=(map,s,opacity=1)=>{const o=new THREE.Sprite(new THREE.SpriteMaterial({map,blending:THREE.AdditiveBlending,depthWrite:false,opacity}));o.scale.set(s,s,1);return o;};
 const white=new THREE.MeshStandardMaterial({color:0xdfe3e6,roughness:.45,metalness:.3,envMap:ENV,envMapIntensity:.4});
-function makeJet(type,team){
- const P=PLANES[type],g=new THREE.Group();g.add(modelBody(team&&P.key==='f15'?'f15e':P.key,team));
+function makeJet(type,tint){
+ const P=PLANES[type],g=new THREE.Group();g.add(modelBody(P.key,tint));
  const flames=[];
  for(const [x,y,z] of P.noz){
   const outer=new THREE.Mesh(flameGeo(P.nr*.95,6),addMat(0xff7a2a,.75)),inner=new THREE.Mesh(flameGeo(P.nr*.55,3.4),addMat(0x9fc4ff,.95));
@@ -227,11 +253,11 @@ function makeJet(type,team){
   const diamonds=[1.2,2.3,3.3].map((d,i)=>{const q=sprite(blueTex,P.nr*(1.5-i*.3),.8);q.position.set(x,y,z-d);g.add(q);return q;});
   g.add(outer,inner,s);flames.push({outer,inner,s,diamonds,x,y,z});
  }
- g.userData.flames=flames;g.userData.nr=P.nr;g.userData.tips=[V(-P.tips[0],P.tips[1],P.tips[2]),V(P.tips[0],P.tips[1],P.tips[2])];
+ g.userData.flames=flames;g.userData.nr=P.nr;{const [a,b,c]=MODELS[P.key].tip;g.userData.tips=[V(-a,b,c),V(a,b,c)];}g.userData.noab=P.noab;
  g.rotation.order='YXZ';return g;}
 /* b: afterburner lit */
-function flame(j,b){const nr=j.userData.nr;for(const f of j.userData.flames){const k=rnd(.88,1.12);
-  f.outer.scale.set(1,1,(b?1.6:.42)*k);f.outer.material.opacity=b?.8:.28;f.inner.scale.set(1,1,(b?1.25:.5)*k);f.inner.material.opacity=b?.95:.55;
+function flame(j,b){const nr=j.userData.nr;if(j.userData.noab)b=false;for(const f of j.userData.flames){const k=rnd(.88,1.12);
+  f.outer.visible=f.inner.visible=f.s.visible=!j.userData.noab;f.outer.scale.set(1,1,(b?1.6:.42)*k);f.outer.material.opacity=b?.8:.28;f.inner.scale.set(1,1,(b?1.25:.5)*k);f.inner.material.opacity=b?.95:.55;
   f.s.scale.setScalar(nr*(b?3.8:1.7)*k);f.s.material.opacity=b?.9:.5;f.diamonds.forEach(d=>d.visible=b);}}
 
 /* ---------- wingtip vapour ribbons ---------- */
